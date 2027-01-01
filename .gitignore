@@ -1,0 +1,19 @@
+# Cloned component repositories (populated by scripts/setup.sh)
+repos/
+
+# Local environment & secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+state.json
+*.pem
+*.key
+*.log
+*.bak*
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+node_modules/
+__pycache__/
+*.pyc
