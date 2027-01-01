@@ -42,7 +42,8 @@ bash scripts/setup.sh
    - `repos/gemini-mcp-bridge`（フォーク＋独自拡張）
    - `repos/gemini-desktop-commander-mcp`（フォーク）
 2. 2つのフォークに元リポジトリ（`upstream`）を自動登録（将来の不具合修正を取り込みやすくするため）
-3. `skills/antigravity/gemini-mcp-bridge/` を `~/.gemini/config/skills/gemini-mcp-bridge/` へコピー配置
+3. `skills/antigravity/gemini-mcp-bridge/` を `~/.gemini/config/skills/gemini-mcp-bridge/` へコピー配置（稼働中の `agy` CLI セッションでは `/skills reload` で即時反映）
+4. `~/.gemini/antigravity/scratch/gemini-mcp-bridge` が未作成なら `repos/gemini-mcp-bridge` へのシンボリックリンクを自動作成
 
 ## Step 3: コンポーネントごとの安全セットアップ（対話進行）
 

@@ -5,6 +5,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const MODEL_ALIASES = {
   auto: "gemini-web-auto",
@@ -105,12 +106,19 @@ async function ensureGateway(port) {
   const existing = await probeHealth(port);
   if (existing) return { health: existing, spawnedPid: null };
 
-  const bridgeDir =
-    process.env.GEMINI_MCP_BRIDGE_DIR ||
-    path.join(os.homedir(), ".gemini", "antigravity", "scratch", "gemini-mcp-bridge");
+  const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    process.env.GEMINI_MCP_BRIDGE_DIR,
+    path.join(os.homedir(), ".gemini", "antigravity", "scratch", "gemini-mcp-bridge"),
+    path.resolve(scriptDir, "../../../../repos/gemini-mcp-bridge"),
+    path.resolve(process.cwd(), "repos/gemini-mcp-bridge"),
+  ].filter(Boolean);
+  const bridgeDir = candidates.find((dir) => fs.existsSync(path.join(dir, "server.mjs"))) || candidates[0];
   const serverPath = path.join(bridgeDir, "server.mjs");
   if (!fs.existsSync(serverPath)) {
-    throw new Error(`gemini-mcp-bridge server.mjs not found at ${serverPath}`);
+    throw new Error(
+      `gemini-mcp-bridge server.mjs not found. Checked: ${candidates.join(", ")}. Set GEMINI_MCP_BRIDGE_DIR or run scripts/setup.sh.`
+    );
   }
 
   const logFd = fs.openSync("/tmp/gemini_mcp_bridge.log", "a");

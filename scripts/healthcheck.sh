@@ -1,24 +1,37 @@
 #!/usr/bin/env bash
 set -u
 
-# Checks the health of all 3 local orchestrator components and installed skills.
+# Checks the health and baseline security posture of all 3 local orchestrator components.
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LOCAL_AGY_PORT="${LOCAL_AGY_PORT:-8765}"
 BRIDGE_PORT="${GEMINI_MCP_BRIDGE_PORT:-14328}"
+CDP_PORT="${GEMINI_CDP_PORT:-29229}"
 SKILL_FILE="${HOME}/.gemini/config/skills/gemini-mcp-bridge/scripts/dispatch_handoff.mjs"
+STATE_FILE="${HOME}/.config/gemini-mcp-bridge/state.json"
 
 ok()   { echo "[OK]   $1"; }
 warn() { echo "[WARN] $1"; }
 
 echo "=== 1. Toolchains ==="
-for cmd in git node python3; do
+for cmd in git python3; do
   if command -v "$cmd" >/dev/null 2>&1; then
     ok "$cmd: $($cmd --version 2>&1 | head -n 1)"
   else
     warn "$cmd: not found"
   fi
 done
+if command -v node >/dev/null 2>&1; then
+  NODE_VER="$(node -v 2>&1)"
+  NODE_MAJOR="${NODE_VER#v}"
+  NODE_MAJOR="${NODE_MAJOR%%.*}"
+  if [ "${NODE_MAJOR:-0}" -ge 22 ] 2>/dev/null; then
+    ok "node: ${NODE_VER}"
+  else
+    warn "node: ${NODE_VER} (Node 22+ LTS recommended; v20 works with --experimental-websocket)"
+  fi
+else
+  warn "node: not found"
+fi
 if command -v agy >/dev/null 2>&1; then
   ok "agy: $(agy --version 2>&1 | head -n 1)"
 else
@@ -32,6 +45,11 @@ if [ -f "$SKILL_FILE" ]; then
 else
   warn "dispatch_handoff.mjs missing (run: bash scripts/setup.sh)"
 fi
+for shadow in "${HOME}/.gemini/antigravity-cli/skills/gemini-mcp-bridge" "${HOME}/.gemini/skills/gemini-mcp-bridge"; do
+  if [ -d "$shadow" ]; then
+    warn "Shadowing skill copy detected at ${shadow} (CLI prioritizes this over ~/.gemini/config/skills/)"
+  fi
+done
 
 echo ""
 echo "=== 3. gemini-local-agy-bridge (127.0.0.1:${LOCAL_AGY_PORT}) ==="
@@ -46,26 +64,51 @@ echo ""
 echo "=== 4. gemini-mcp-bridge (127.0.0.1:${BRIDGE_PORT}) ==="
 if curl -fsS --max-time 2 "http://127.0.0.1:${BRIDGE_PORT}/health" >/dev/null 2>&1; then
   ok "gemini-mcp-bridge gateway healthy on 127.0.0.1:${BRIDGE_PORT}"
+  AUTH_JSON="$(curl -fsS --max-time 2 "http://127.0.0.1:${BRIDGE_PORT}/v1/auth/status" 2>/dev/null || true)"
+  if echo "$AUTH_JSON" | grep -q '"signedIn":true'; then
+    ok "dedicated Chrome is signed in to Gemini Web"
+  elif [ -n "$AUTH_JSON" ]; then
+    warn "dedicated Chrome not signed in yet (run dispatch_handoff.mjs --check-auth)"
+  fi
 else
   warn "gemini-mcp-bridge gateway not running (auto-started on demand by dispatch_handoff.mjs)"
 fi
 
-if [ -f "${HOME}/.config/gemini-mcp-bridge/state.json" ]; then
-  ok "gemini-mcp-bridge state.json exists"
+if [ -f "$STATE_FILE" ]; then
+  PERM="$(stat -c '%a' "$STATE_FILE" 2>/dev/null || stat -f '%Lp' "$STATE_FILE" 2>/dev/null || echo unknown)"
+  if [ "$PERM" = "600" ]; then
+    ok "state.json exists (mode 600)"
+  else
+    warn "state.json permissions are ${PERM}; tighten with: chmod 600 ${STATE_FILE}"
+  fi
 else
-  warn "gemini-mcp-bridge state.json not found yet"
+  warn "state.json not found yet"
 fi
 
 echo ""
-echo "=== 5. Tunnel Status (Optional: Course B) ==="
-if command -v tailscale >/dev/null 2>&1; then
-  if tailscale funnel status >/dev/null 2>&1; then
-    ok "tailscale CLI available (check 'tailscale funnel status' to see active tunnels)"
+echo "=== 5. Security & Exposure Checks ==="
+if command -v ss >/dev/null 2>&1; then
+  EXPOSED="$(ss -tln 2>/dev/null | grep -E "(:${LOCAL_AGY_PORT}|:${BRIDGE_PORT}|:${CDP_PORT})\b" | grep -E "(0\.0\.0\.0|\*:|\[::\])" || true)"
+  if [ -n "$EXPOSED" ]; then
+    warn "Local bridge/CDP port appears bound to 0.0.0.0 or [::] instead of 127.0.0.1!"
   else
-    warn "tailscale installed, funnel not active or requires login"
+    ok "Listening bridge/CDP ports are restricted to localhost (or not running)"
+  fi
+fi
+
+if command -v tailscale >/dev/null 2>&1; then
+  FUNNEL_OUT="$(tailscale funnel status 2>/dev/null || true)"
+  if echo "$FUNNEL_OUT" | grep -qiE "https://|proxy"; then
+    warn "Tailscale Funnel is PUBLICLY ACTIVE (persists across reboots if started with --bg). Run 'tailscale funnel reset' when done."
+  else
+    ok "Tailscale Funnel is currently OFF"
   fi
 elif command -v cloudflared >/dev/null 2>&1; then
-  ok "cloudflared CLI available"
+  if pgrep -f cloudflared >/dev/null 2>&1; then
+    warn "cloudflared tunnel process is running (stop it when not in use)"
+  else
+    ok "cloudflared installed and currently stopped"
+  fi
 else
-  warn "No tunnel CLI detected (OK if using Course A: local-only)"
+  ok "No public tunnel CLI active (Course A: local-only)"
 fi

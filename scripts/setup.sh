@@ -3,7 +3,7 @@ set -euo pipefail
 
 # gemini-local-orchestrator-starter setup script
 # Clones the 3 component repositories, configures upstream remotes on the 2 forks,
-# and installs the Antigravity (agy) gemini-mcp-bridge skill.
+# links gemini-mcp-bridge to the default lookup path, and installs the Antigravity skill.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPOS_DIR="${ROOT_DIR}/repos"
@@ -69,6 +69,14 @@ else
   echo "[skip] gemini-desktop-commander-mcp (--local-only specified)"
 fi
 
+# Link default lookup path so dispatch_handoff.mjs works without GEMINI_MCP_BRIDGE_DIR
+DEFAULT_BRIDGE_LINK="${HOME}/.gemini/antigravity/scratch/gemini-mcp-bridge"
+if [ ! -e "$DEFAULT_BRIDGE_LINK" ]; then
+  mkdir -p "$(dirname "$DEFAULT_BRIDGE_LINK")"
+  ln -s "${REPOS_DIR}/gemini-mcp-bridge" "$DEFAULT_BRIDGE_LINK"
+  echo "[link] ${DEFAULT_BRIDGE_LINK} -> ${REPOS_DIR}/gemini-mcp-bridge"
+fi
+
 echo ""
 echo "=== 2. Antigravity (agy) Skill Installation ==="
 if [ "$SKIP_SKILL_INSTALL" -eq 0 ]; then
@@ -80,6 +88,7 @@ if [ "$SKIP_SKILL_INSTALL" -eq 0 ]; then
   cp "${SKILL_SRC}/scripts/dispatch_handoff.mjs" "${SKILL_DEST}/scripts/dispatch_handoff.mjs"
   chmod +x "${SKILL_DEST}/scripts/dispatch_handoff.mjs"
   echo "[installed] ${SKILL_DEST}"
+  echo "  (Tip: In an active agy CLI session, run /skills reload to pick up the skill.)"
 else
   echo "[skip] Antigravity skill install (--skip-skill-install specified)"
 fi
@@ -88,5 +97,5 @@ echo ""
 echo "=== Setup Complete ==="
 echo "Next steps:"
 echo "  1. Follow ANTIGRAVITY_SETUP.md Step 3 (or ask Antigravity to continue)."
-echo "  2. Register skills/gemini/antigravity-bridge-parallel-waves/SKILL.md in Gemini Web."
+echo "  2. Upload skills/gemini/antigravity-bridge-parallel-waves/SKILL.md in Gemini Web."
 echo "  3. Run: bash scripts/healthcheck.sh"
