@@ -88,9 +88,9 @@ fi
 echo ""
 echo "=== 5. Security & Exposure Checks ==="
 if command -v ss >/dev/null 2>&1; then
-  EXPOSED="$(ss -tln 2>/dev/null | grep -E "(:${LOCAL_AGY_PORT}|:${BRIDGE_PORT}|:${CDP_PORT})\b" | grep -E "(0\.0\.0\.0|\*:|\[::\])" || true)"
+  EXPOSED="$(ss -tln 2>/dev/null | awk -v p1=":${LOCAL_AGY_PORT}" -v p2=":${BRIDGE_PORT}" -v p3=":${CDP_PORT}" 'NR>1 && ($4 ~ p1"$" || $4 ~ p2"$" || $4 ~ p3"$") && ($4 ~ /^(0\.0\.0\.0|\*|\[::\]):/) {print $4}' || true)"
   if [ -n "$EXPOSED" ]; then
-    warn "Local bridge/CDP port appears bound to 0.0.0.0 or [::] instead of 127.0.0.1!"
+    warn "Local bridge/CDP port appears bound to 0.0.0.0 or [::]: ${EXPOSED}"
   else
     ok "Listening bridge/CDP ports are restricted to localhost (or not running)"
   fi
